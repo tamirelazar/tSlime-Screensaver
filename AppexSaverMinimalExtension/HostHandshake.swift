@@ -4,8 +4,10 @@
 //
 //  What the host tells the extension about itself, for issue #22.
 //
-//  Today that is one fact: whether this instance is a System Settings preview
-//  or a real saver. The host states it on the `handshake` extension item that
+//  Today that is one fact: the host's isPreview classification. It does not
+//  identify Settings' large selected-saver image: that image consumes the
+//  isPreview=false instance (the numbered-frame probe in issue #46).
+//  The host states the flag on the `handshake` extension item that
 //  reaches -beginRequestWithExtensionContext: (issue #9 measured the item's
 //  userInfo as command=handshake isPreview=0, at t+0.002 against loadView at
 //  t+0.006).

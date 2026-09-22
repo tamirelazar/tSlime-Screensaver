@@ -29,11 +29,6 @@ final class TerminalManager {
 
     #if canImport(SwiftTerm)
     private var terminalView: LocalProcessTerminalView?
-    private var scaledContainer: NSView?
-
-    /// A fixed terminal grid rendered into the host's surface. Only the
-    /// System Settings thumbnail supplies this; other surfaces follow size.
-    private let gridOverride: (columns: Int, rows: Int)?
 
     /// The saver settings, read once here and then watched. Constructing the
     /// manager is what "read at loadView" means for the extension: the view
@@ -49,9 +44,9 @@ final class TerminalManager {
     /// life of the manager. `nil` — every case but one — means "follow the
     /// setting", which is what the saver and wallpaper instances do.
     ///
-    /// The one case is the System Settings preview instance (#28, #29): the
-    /// thumbnail is not the tuning surface, so it is capped at 30 fps
-    /// whatever the user saved. It is expressed as a rate rather than an
+    /// The host-declared preview retains its 30 fps cap (#28, #29). This
+    /// instance does not supply Settings' large selected-saver image (#46).
+    /// It is expressed as a rate rather than an
     /// `isPreview` flag because `TerminalManager` is shared with the host app
     /// and has no business knowing which kind of instance owns it; the view
     /// that does know decides.
@@ -64,11 +59,9 @@ final class TerminalManager {
 
     #if canImport(SwiftTerm)
     init(settings: SaverSettingsStore = SaverSettingsStore(),
-         frameRateOverride: FrameRate? = nil,
-         gridOverride: (columns: Int, rows: Int)? = nil) {
+         frameRateOverride: FrameRate? = nil) {
         self.settings = settings
         self.frameRateOverride = frameRateOverride
-        self.gridOverride = gridOverride
     }
     #endif
 
@@ -87,21 +80,12 @@ final class TerminalManager {
         #if canImport(SwiftTerm)
         if terminalView == nil {
             let term = LocalProcessTerminalView(frame: view.bounds)
-            term.autoresizingMask = gridOverride == nil ? [.width, .height] : []
+            term.autoresizingMask = [.width, .height]
             term.frame = view.bounds
             // The `.procedural` font. `applyBrailleSettings` below replaces it
             // if the stored source names a face, before anything is drawn.
             term.font = NSFont.monospacedSystemFont(ofSize: Self.fontSize, weight: .regular)
-            if gridOverride != nil {
-                let container = NSView(frame: view.bounds)
-                container.wantsLayer = true
-                container.layer?.masksToBounds = true
-                view.addSubview(container)
-                container.addSubview(term)
-                scaledContainer = container
-            } else {
-                view.addSubview(term)
-            }
+            view.addSubview(term)
             terminalView = term
             // tslime redraws large portions of the screen every frame, so
             // perFrameAggregated skips the per-row cache overhead entirely.
@@ -185,8 +169,6 @@ final class TerminalManager {
             term.removeFromSuperview()
             terminalView = nil
         }
-        scaledContainer?.removeFromSuperview()
-        scaledContainer = nil
         #else
         if let label = placeholderLabel {
             label.removeFromSuperview()
@@ -204,40 +186,13 @@ final class TerminalManager {
         // Resizing the view makes SwiftTerm resize the emulator grid and push
         // the new winsize to the pty; tslime handles the resulting SIGWINCH
         // and re-lays out live, so no relaunch is needed.
-        layoutTerminal(in: bounds)
+        terminalView?.frame = bounds
         #else
         placeholderLabel?.frame = bounds
         #endif
     }
 
     #if canImport(SwiftTerm)
-    private func layoutTerminal(in bounds: CGRect) {
-        guard let term = terminalView else { return }
-        guard let grid = gridOverride, let container = scaledContainer else {
-            term.frame = bounds
-            return
-        }
-
-        // Ask SwiftTerm for the exact font/scroller geometry of this grid.
-        // Resize the model, not TerminalView.resize: the latter soft-resets
-        // terminal modes and would reveal tslime's hidden cursor (#16).
-        let terminal = term.getTerminal()
-        if terminal.cols != grid.columns || terminal.rows != grid.rows {
-            terminal.resize(cols: grid.columns, rows: grid.rows)
-        }
-        let logicalFrame = term.getOptimalFrameSize()
-        // A parent coordinate transform scales the entire terminal (including
-        // Metal) while the child retains the logical size that sets its grid.
-        // The child has no autoresizing mask: changing the parent's bounds
-        // must not briefly re-grid it at the host's full-screen size.
-        container.frame = bounds
-        container.bounds = logicalFrame
-        term.frame = logicalFrame
-        // The model already has the requested size, so the view's resize
-        // callback may be a no-op. Explicitly keep a live PTY in sync too.
-        applyWindowSize()
-    }
-
     /// Pushes the settings into the live view. Always explicit values, never
     /// "leave it at the default": what the saver looks like is decided here,
     /// not by whichever fork revision happens to be pinned.
@@ -253,9 +208,6 @@ final class TerminalManager {
         term.brailleDotSizeFraction = braille.dotSizeFraction
         term.brailleCornerFraction = braille.cornerFraction
         applyFont(for: braille.source, to: term)
-        if gridOverride != nil, let view = parentView {
-            layoutTerminal(in: view.bounds)
-        }
         logger.notice("diag braille applied source=\(braille.source.rawValue, privacy: .public) dot=\(String(format: "%.3f", braille.dotSizeFraction), privacy: .public) corner=\(String(format: "%.3f", braille.cornerFraction), privacy: .public)")
     }
 

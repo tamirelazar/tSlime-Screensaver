@@ -32,20 +32,13 @@ final class AppexSaverMinimalView: ScreenSaverView {
     private let terminal: TerminalManager
 
     override init?(frame: NSRect, isPreview: Bool) {
-        // The System Settings preview instance runs tslime at 30 fps whatever
-        // the user saved, and ignores later changes to the setting (#28, #29).
-        // It is the thumbnail in the settings pane, not the tuning surface --
-        // that is the host app's panel. The pane starts *two* instances, the
-        // other being the wallpaper instance, which has no lever at all: it
-        // is a saver instance in every observable way. So this is the whole
-        // lever there is, and it halves one of the two.
-        //
-        // `isPreview` comes from the host's handshake (#22); the value the
-        // framework would compute here has never been anything but false.
-        // The thumbnail uses the chosen coarse grid, scaled into the host's
-        // surface. Theme and braille settings still follow the saved look.
-        terminal = TerminalManager(frameRateOverride: isPreview ? .thirty : nil,
-                                   gridOverride: isPreview ? (columns: 64, rows: 20) : nil)
+        // Preserve the existing 30 fps cap for the host-declared preview.
+        // The flag does not identify Settings' large selected-saver image:
+        // the numbered-frame probe in issue #46 showed that image comes
+        // from the full-size (isPreview=false) instance. Do not apply a
+        // thumbnail grid here or invert the flag and alter the real saver.
+        // The handshake is the source; the framework accessor stays false.
+        terminal = TerminalManager(frameRateOverride: isPreview ? .thirty : nil)
         logger.info("init(frame: \(frame.size.width, privacy: .public)x\(frame.size.height, privacy: .public), isPreview: \(isPreview))")
         super.init(frame: frame, isPreview: isPreview)
         wantsLayer = true
