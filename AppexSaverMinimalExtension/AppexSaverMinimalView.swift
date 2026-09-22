@@ -42,7 +42,10 @@ final class AppexSaverMinimalView: ScreenSaverView {
         //
         // `isPreview` comes from the host's handshake (#22); the value the
         // framework would compute here has never been anything but false.
-        terminal = TerminalManager(frameRateOverride: isPreview ? .thirty : nil)
+        // The thumbnail uses the chosen coarse grid, scaled into the host's
+        // surface. Theme and braille settings still follow the saved look.
+        terminal = TerminalManager(frameRateOverride: isPreview ? .thirty : nil,
+                                   gridOverride: isPreview ? (columns: 64, rows: 20) : nil)
         logger.info("init(frame: \(frame.size.width, privacy: .public)x\(frame.size.height, privacy: .public), isPreview: \(isPreview))")
         super.init(frame: frame, isPreview: isPreview)
         wantsLayer = true
@@ -152,4 +155,3 @@ final class AppexSaverMinimalView: ScreenSaverView {
         terminal.updateFrame(bounds)
     }
 }
-
