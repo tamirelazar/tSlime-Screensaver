@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tamirelazar/SwiftTerm",
       "state" : {
-        "branch" : "tslime-renderer-patches",
-        "revision" : "04ec859785a6917fe0b508077a6401536aca05f8"
+        "branch" : "macbook/macos15-spawn-without-ctty",
+        "revision" : "65c2269be1a9b140d8025960d925bdf2aa05b796"
       }
     }
   ],

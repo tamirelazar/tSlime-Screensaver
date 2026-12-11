@@ -711,7 +711,7 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/tamirelazar/SwiftTerm";
 			requirement = {
-				branch = "tslime-renderer-patches";
+				branch = "macbook/macos15-spawn-without-ctty";
 				kind = branch;
 			};
 		};
