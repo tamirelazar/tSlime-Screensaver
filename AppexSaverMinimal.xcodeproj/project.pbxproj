@@ -342,6 +342,7 @@
 				1A000012000000000000000A /* Frameworks */,
 				1A00001D000000000000000A /* Resources */,
 				C051853E597462084171C81E /* Embed Wallpaper Extension */,
+				1A000009000000000000000A /* Embed PlugIns */,
 			);
 			buildRules = (
 			);
@@ -877,7 +878,7 @@
 			repositoryURL = "https://github.com/tamirelazar/SwiftTerm";
 			requirement = {
 				kind = revision;
-				revision = 6724422fd46908760eabd242dec7c576ade53f2a;
+				revision = 7ede6e01ee38a415378757bd2102e80d82757926;
 			};
 		};
 		1A000071000000000000000A /* XCRemoteSwiftPackageReference "PaperSaver" */ = {
