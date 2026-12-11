@@ -32,7 +32,7 @@ enum SaverSettingsWriter {
     ///
     /// All of them, every time, rather than only what changed: a partial
     /// write would leave the domain in a state no UI produced, and the whole
-    /// value is four keys. The reads on the other side are idempotent, and a
+    /// value is five keys. The reads on the other side are idempotent, and a
     /// write that does not change a key does not notify its observers, so
     /// this costs nothing it does not have to.
     static func write(_ settings: SaverSettings) {
@@ -49,6 +49,7 @@ enum SaverSettingsWriter {
         defaults.set(Double(settings.braille.dotSizeFraction), forKey: BrailleSettings.Key.dotSizeFraction)
         defaults.set(Double(settings.braille.cornerFraction), forKey: BrailleSettings.Key.cornerFraction)
         defaults.set(settings.frameRate.rawValue, forKey: FrameRate.key)
+        defaults.set(settings.appearance.storedValue, forKey: ThemeAppearance.key)
 
         logger.notice("diag settings written source=\(settings.braille.source.rawValue, privacy: .public) dot=\(String(format: "%.3f", settings.braille.dotSizeFraction), privacy: .public) corner=\(String(format: "%.3f", settings.braille.cornerFraction), privacy: .public) fps=\(settings.frameRate.rawValue, privacy: .public)")
     }

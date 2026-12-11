@@ -1,0 +1,52 @@
+diff --git a/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift b/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
+index ef11aff..26df79d 100644
+--- a/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
++++ b/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
+@@ -550,7 +550,25 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+             self?.recordPresentedFrame()
+         }
+ #endif
++        var remoteDrawable: CAMetalDrawable?
++        if let remoteLayer = terminalView.remoteMetalLayer,
++           let candidate = remoteLayer.nextDrawable(),
++           candidate.texture.width == drawable.texture.width,
++           candidate.texture.height == drawable.texture.height,
++           let blit = commandBuffer.makeBlitCommandEncoder() {
++            blit.copy(from: drawable.texture,
++                      sourceSlice: 0, sourceLevel: 0,
++                      sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
++                      sourceSize: MTLSize(width: drawable.texture.width,
++                                          height: drawable.texture.height, depth: 1),
++                      to: candidate.texture,
++                      destinationSlice: 0, destinationLevel: 0,
++                      destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
++            blit.endEncoding()
++            remoteDrawable = candidate
++        }
+         commandBuffer.present(drawable)
++        if let remoteDrawable { commandBuffer.present(remoteDrawable) }
+         bufferPool.commit(commandBuffer: commandBuffer)
+         commandBuffer.commit()
+ #if canImport(os)
+diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+index a2b950b..4d85c82 100644
+--- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
++++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+@@ -222,6 +222,8 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+     let interactiveInputDisplayWindowNs: UInt64 = 150_000_000
+ #if canImport(MetalKit)
+     var metalView: MTKView?
++    /// Optional GPU destination for a native wallpaper remote context.
++    public var remoteMetalLayer: CAMetalLayer?
+     var metalRenderer: MetalTerminalRenderer?
+     private var retiredMetalRenderers: [MetalTerminalRenderer] = []
+     private var automaticMetalRecoveryPolicy = MetalAutomaticRecoveryPolicy()
+@@ -498,7 +500,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+         mtkView.isPaused = true
+         mtkView.enableSetNeedsDisplay = true
+         mtkView.autoResizeDrawable = false
+-        mtkView.framebufferOnly = true
++        mtkView.framebufferOnly = remoteMetalLayer == nil
+         mtkView.colorPixelFormat = .bgra8Unorm
+         // Tag the metal layer with sRGB so the compositor color-manages our
+         // pixels the same way it color-manages the layer-backed NSView

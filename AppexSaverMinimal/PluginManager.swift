@@ -4,12 +4,11 @@
 //
 //  Copyright © 2026 Guillaume Louel. Licensed under the MIT License.
 //
-//  Drives extension registration (via pluginkit) and screensaver activation
-//  (via PaperSaverKit) from the host app's UI.
+//  Registers the native wallpaper extension and reports its selection in
+//  System Settings.
 //
 
 import Foundation
-import PaperSaverKit
 
 private let logger = AppexLog.logger("PluginManager")
 
@@ -25,13 +24,13 @@ class PluginManager: ObservableObject {
     @Published var isCheckingScreensaver: Bool = false
     @Published var screensaverError: String?
 
-    private let bundleIdentifier = "net.aerialscreensaver.AppexSaverMinimal.Extension"
-    private let paperSaver = PaperSaver()
-    private let screensaverDisplayName = "AppexSaverMinimalExtension"
+    private let bundleIdentifier = "net.aerialscreensaver.AppexSaverMinimal.WallpaperExtension"
 
     /// Path to the embedded extension in the app bundle.
     var embeddedExtensionPath: String? {
-        Bundle.main.builtInPlugInsURL?.appendingPathComponent("AppexSaverMinimalExtension.appex").path
+        Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Extensions/OozelWallpaperExtension.appex")
+            .path
     }
 
     /// Version of the embedded extension.
@@ -77,9 +76,9 @@ class PluginManager: ObservableObject {
 
     /// Query pluginkit for our extension's registration status.
     /// Line format we look for:
-    ///   `+    net.aerialscreensaver.AppexSaverMinimal.Extension(1.0) <path>`
+    ///   `+    net.aerialscreensaver.AppexSaverMinimal.WallpaperExtension(1.0) <path>`
     private func queryPluginKit() async throws -> (Bool, String?, String?) {
-        let output = try runProcess("/usr/bin/pluginkit", arguments: ["-m", "-v", "-p", "com.apple.screensaver"])
+        let output = try runProcess("/usr/bin/pluginkit", arguments: ["-m", "-v", "-p", "com.apple.wallpaper"], allowFailure: true)
 
         let lines = output.components(separatedBy: "\n")
         for line in lines {
@@ -98,7 +97,13 @@ class PluginManager: ObservableObject {
                     path = String(line[pathStart.lowerBound...])
                 }
 
-                return (true, path, version)
+                // A development build may also be registered. Only this app's
+                // embedded extension counts as installed.
+                if let path, let embeddedExtensionPath,
+                   URL(fileURLWithPath: path).standardizedFileURL.path ==
+                   URL(fileURLWithPath: embeddedExtensionPath).standardizedFileURL.path {
+                    return (true, path, version)
+                }
             }
         }
 
@@ -161,32 +166,44 @@ class PluginManager: ObservableObject {
         }
     }
 
-    /// Check if our screensaver is the active screensaver on any display.
+    /// Check the provider selected for idle display content. PaperSaverKit's
+    /// screen-saver APIs only understand legacy ScreenSaver.framework modules.
     func checkScreensaverStatus() {
         isCheckingScreensaver = true
         screensaverError = nil
-
-        let activeScreensavers = paperSaver.getActiveScreensavers()
-        isActiveScreensaver = activeScreensavers.contains(screensaverDisplayName)
+        let indexURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
+        do {
+            let data = try Data(contentsOf: indexURL)
+            let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+            guard let root = plist as? [String: Any] else {
+                isActiveScreensaver = false
+                isCheckingScreensaver = false
+                return
+            }
+            let allSpaces = root["AllSpacesAndDisplays"] as? [String: Any]
+            let systemDefault = root["SystemDefault"] as? [String: Any]
+            isActiveScreensaver = selectedProvider(in: allSpaces) == bundleIdentifier ||
+                (selectedProvider(in: allSpaces) == nil &&
+                 selectedProvider(in: systemDefault) == bundleIdentifier)
+        } catch {
+            isActiveScreensaver = false
+            screensaverError = error.localizedDescription
+        }
         isCheckingScreensaver = false
     }
 
-    /// Enable our screensaver as the active screensaver on every display.
-    func enableAsScreensaver() async {
-        isCheckingScreensaver = true
-        screensaverError = nil
-
-        do {
-            try await paperSaver.setScreensaverEverywhere(module: screensaverDisplayName)
-            checkScreensaverStatus()
-        } catch {
-            screensaverError = error.localizedDescription
-            isCheckingScreensaver = false
+    private func selectedProvider(in space: [String: Any]?) -> String? {
+        guard let idle = space?["Idle"] as? [String: Any],
+              let content = idle["Content"] as? [String: Any],
+              let choices = content["Choices"] as? [[String: Any]] else {
+            return nil
         }
+        return choices.first?["Provider"] as? String
     }
 
     /// Run a subprocess and return its combined stdout/stderr.
-    private func runProcess(_ path: String, arguments: [String]) throws -> String {
+    private func runProcess(_ path: String, arguments: [String], allowFailure: Bool = false) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -204,8 +221,10 @@ class PluginManager: ObservableObject {
         logger.debug("Process output: \(output, privacy: .public)")
 
         if process.terminationStatus != 0 {
-            // pluginkit returns non-zero when no matches are found, so don't treat it as fatal.
             logger.warning("Process exited with status: \(process.terminationStatus)")
+            if !allowFailure {
+                throw PluginError.commandFailed(output.isEmpty ? "pluginkit exited with status \(process.terminationStatus)" : output)
+            }
         }
 
         return output
@@ -217,6 +236,7 @@ enum PluginError: LocalizedError {
     case extensionPathNotFound
     case installationFailed(String)
     case uninstallationFailed(String)
+    case commandFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -228,6 +248,8 @@ enum PluginError: LocalizedError {
             return "Installation failed: \(message)"
         case .uninstallationFailed(let message):
             return "Uninstallation failed: \(message)"
+        case .commandFailed(let message):
+            return "Extension registration failed: \(message)"
         }
     }
 }

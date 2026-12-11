@@ -43,10 +43,8 @@ private final class TuningSurfaceWindow: NSWindow {
 final class SaverTuningSurface {
     static let shared = SaverTuningSurface()
 
-    /// The URL scheme the extension's Options sheet opens this surface with.
-    /// Registered as `CFBundleURLTypes` in the host app's Info.plist; the
-    /// extension carries its own copy of this string, because the two targets
-    /// share no file that could hold it.
+    /// Deep link retained for the legacy configuration sheet and other callers.
+    /// Registered as `CFBundleURLTypes` in the host app's Info.plist.
     static let urlScheme = "appexsaverminimal"
 
     /// How long after Hide a mouse *move* is not yet "the next input". The

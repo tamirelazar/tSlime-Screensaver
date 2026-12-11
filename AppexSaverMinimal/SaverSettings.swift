@@ -3,7 +3,7 @@
 //  Shared between appex and host app
 //
 //  The saver settings: the values the saver reads to decide how it looks and
-//  what it costs. Two groups — the braille look, and the frame rate.
+//  what it costs: braille rendering, theme appearance, and frame rate.
 //
 //  Where they live and why is ADR 0002. The short version, because the two
 //  halves of this file only make sense together:
@@ -157,13 +157,26 @@ enum FrameRate: Int, CaseIterable {
     var argument: String { String(rawValue) }
 }
 
-// MARK: - Both groups
+// MARK: - Process settings
+
+/// The values applied together by restarting tslime. Comparing the resolved
+/// arguments also lets a thumbnail ignore FPS changes while following themes.
+struct SaverProcessSettings: Equatable {
+    var frameRate: FrameRate
+    var appearance: ThemeAppearance
+
+    func arguments(frameRateOverride: FrameRate? = nil) -> [String] {
+        appearance.arguments + ["--fps", (frameRateOverride ?? frameRate).argument]
+    }
+}
+
+// MARK: - All settings
 
 /// Every saver setting, in its groups.
 ///
 /// The groups are kept apart because they differ in *kind*, not just in
 /// content: the braille values are applied to a live view by assignment,
-/// while the frame rate is a launch argument and can only be applied by
+/// while the theme and frame rate are launch arguments and can only be applied by
 /// restarting tslime. `SaverSettingsStore` reports them through separate
 /// callbacks so that difference is structural rather than remembered — a
 /// single callback would put "did only the dot size move?" into the consumer
@@ -172,22 +185,29 @@ enum FrameRate: Int, CaseIterable {
 struct SaverSettings: Equatable {
     var braille: BrailleSettings
     var frameRate: FrameRate
+    var appearance: ThemeAppearance
+
+    var process: SaverProcessSettings {
+        SaverProcessSettings(frameRate: frameRate, appearance: appearance)
+    }
 
     static let `default` = SaverSettings(braille: .default, frameRate: .default)
 
-    init(braille: BrailleSettings, frameRate: FrameRate) {
+    init(braille: BrailleSettings, frameRate: FrameRate, appearance: ThemeAppearance = .default) {
         self.braille = braille
         self.frameRate = frameRate
+        self.appearance = appearance
     }
 
     init(reading defaults: UserDefaults) {
         self.braille = BrailleSettings(reading: defaults)
         self.frameRate = FrameRate(reading: defaults)
+        self.appearance = ThemeAppearance(reading: defaults)
     }
 
     /// Every key the store observes. A key that is not here is a setting that
     /// silently never reaches a running instance.
-    static let observedKeys = BrailleSettings.Key.all + [FrameRate.key]
+    static let observedKeys = BrailleSettings.Key.all + [FrameRate.key, ThemeAppearance.key]
 }
 
 // MARK: - Reading the domain
@@ -270,10 +290,14 @@ final class SaverSettingsStore: NSObject {
     /// change, from either source. Not called for a change that leaves the
     /// group equal.
     var onBrailleChange: ((BrailleSettings) -> Void)?
-    var onFrameRateChange: ((FrameRate) -> Void)?
+    var onProcessChange: ((SaverProcessSettings) -> Void)?
 
-    override init() {
-        defaults = SaverSettingsStore.makeDefaults()
+    override convenience init() {
+        self.init(defaults: SaverSettingsStore.makeDefaults())
+    }
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
         saved = SaverSettings(reading: defaults)
         super.init()
         SaverSettingsStore.logger.notice(
@@ -307,7 +331,7 @@ final class SaverSettingsStore: NSObject {
     private func publish(changedFrom previous: SaverSettings) {
         let now = effective
         if now.braille != previous.braille { onBrailleChange?(now.braille) }
-        if now.frameRate != previous.frameRate { onFrameRateChange?(now.frameRate) }
+        if now.process != previous.process { onProcessChange?(now.process) }
     }
 
     // MARK: Observing

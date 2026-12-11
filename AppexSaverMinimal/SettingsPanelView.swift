@@ -6,7 +6,7 @@
 //
 //  The look is the one #26 settled by eye: a centred sheet, ~460 pt wide on
 //  light material, draggable from anywhere that is not a control; the
-//  braille source, then the
+//  theme and border, then the braille source and
 //  two fractions as sliders with numeric readouts; the frame rate as a
 //  "Smooth motion" switch that says what it costs; and a bottom row with Hide
 //  at the left, Discard and a prominent Accept at the right. Exit is the
@@ -41,6 +41,7 @@ final class SettingsPanelModel: ObservableObject {
     @Published var dotSizeFraction: CGFloat { didSet { stageIfChanged() } }
     @Published var cornerFraction: CGFloat { didSet { stageIfChanged() } }
     @Published var frameRate: FrameRate { didSet { stageIfChanged() } }
+    @Published var appearance: ThemeAppearance { didSet { stageIfChanged() } }
 
     /// Whether there is anything to Accept or Discard. Read from the store
     /// rather than tracked here, so it cannot disagree with what is staged.
@@ -50,7 +51,7 @@ final class SettingsPanelModel: ObservableObject {
     /// Any store answers for all of them; they are always staged together.
     private var reference: SaverSettingsStore { stores[0] }
     /// Set while the model is writing its own published values, so the
-    /// `didSet` cascade that causes does not stage four times.
+    /// `didSet` cascade does not stage each value separately.
     private var isRepopulating = false
 
     init(stores: [SaverSettingsStore]) {
@@ -61,6 +62,7 @@ final class SettingsPanelModel: ObservableObject {
         dotSizeFraction = current.braille.dotSizeFraction
         cornerFraction = current.braille.cornerFraction
         frameRate = current.frameRate
+        appearance = current.appearance
         isDirty = stores[0].isDirty
     }
 
@@ -70,7 +72,8 @@ final class SettingsPanelModel: ObservableObject {
             braille: BrailleSettings(source: source,
                                      dotSizeFraction: dotSizeFraction,
                                      cornerFraction: cornerFraction),
-            frameRate: frameRate)
+            frameRate: frameRate,
+            appearance: appearance)
     }
 
     /// Commits to the domain. Stays open: tuning is iterative — commit a dot
@@ -104,6 +107,7 @@ final class SettingsPanelModel: ObservableObject {
         dotSizeFraction = settings.braille.dotSizeFraction
         cornerFraction = settings.braille.cornerFraction
         frameRate = settings.frameRate
+        appearance = settings.appearance
         isRepopulating = false
         isDirty = reference.isDirty
     }
@@ -130,6 +134,8 @@ struct SettingsPanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             titleRow
                 .padding(.bottom, 16)
+            appearance
+            Divider().padding(.vertical, 14).allowsHitTesting(false)
             braille
             Divider().padding(.vertical, 14).allowsHitTesting(false)
             frameRate
@@ -195,6 +201,74 @@ struct SettingsPanelView: View {
                 fraction($model.cornerFraction, in: BrailleSettings.cornerFractionRange)
             }
         }
+    }
+
+    private var appearance: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+            GridRow {
+                Text("Theme")
+                    .gridColumnAlignment(.trailing)
+                    .allowsHitTesting(false)
+                Picker("Theme", selection: $model.appearance.theme) {
+                    ForEach(SaverTheme.allCases) { theme in
+                        Text(theme.name).tag(theme)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 334, alignment: .leading)
+            }
+            GridRow {
+                Text("Variant").allowsHitTesting(false)
+                Picker("Variant", selection: variantSelection) {
+                    ForEach(model.appearance.theme.variants) { variant in
+                        Text("\(variant.id) · \(variant.name)").tag(variant.id)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 334, alignment: .leading)
+            }
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    .allowsHitTesting(false)
+                HStack(spacing: 10) {
+                    HStack(spacing: 0) {
+                        ForEach(model.appearance.variant.palette.split(separator: ","), id: \.self) { hex in
+                            Self.swatch(String(hex))
+                        }
+                    }
+                    .frame(width: 92, height: 8)
+                    .clipShape(RoundedRectangle(cornerRadius: 2))
+                    Text(model.appearance.variantID == model.appearance.theme.recommendedVariantID
+                         ? "Original selection" : "Alternative")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .allowsHitTesting(false)
+            }
+            GridRow {
+                Text("Border").allowsHitTesting(false)
+                Picker("Border", selection: $model.appearance.border) {
+                    Text(model.appearance.variant.border == .simple ? "Theme (Simple)" : "Theme (Glow)")
+                        .tag(BorderChoice.themeDefault)
+                    Text("Simple").tag(BorderChoice.simple)
+                    Text("Glow").tag(BorderChoice.glow)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+        }
+    }
+
+    private var variantSelection: Binding<String> {
+        Binding(get: { model.appearance.variantID },
+                set: { model.appearance.selectVariant($0) })
+    }
+
+    private static func swatch(_ hex: String) -> Color {
+        let rgb = UInt32(hex.dropFirst(), radix: 16) ?? 0
+        return Color(.sRGB, red: Double((rgb >> 16) & 255) / 255,
+                     green: Double((rgb >> 8) & 255) / 255,
+                     blue: Double(rgb & 255) / 255, opacity: 1)
     }
 
     private func fraction(_ value: Binding<CGFloat>,

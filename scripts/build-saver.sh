@@ -101,4 +101,4 @@ PRODUCT=$(grep -oE "/.*/Build/Products/$CONFIG/AppexSaverMinimal.app" "$LOG" | h
 echo "build ok; optimized this run: ${OPTIMIZED:-(nothing recompiled)}"
 if [[ -n "$PRODUCT" ]]; then echo "product: $PRODUCT"; fi
 echo "registered appex:"
-pluginkit -m -v -p com.apple.screensaver | grep AppexSaverMinimal || echo "  (not registered — open the host app once)"
+pluginkit -m -v -p com.apple.wallpaper | grep AppexSaverMinimal || echo "  (not registered — press Install in the host app)"

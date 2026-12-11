@@ -24,8 +24,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tamirelazar/SwiftTerm",
       "state" : {
-        "branch" : "tslime-renderer-patches",
-        "revision" : "04ec859785a6917fe0b508077a6401536aca05f8"
+        "revision" : "6724422fd46908760eabd242dec7c576ade53f2a"
       }
     }
   ],

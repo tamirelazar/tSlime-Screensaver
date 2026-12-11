@@ -37,12 +37,12 @@ struct ContentView: View {
         .formStyle(.grouped)
         .frame(width: Self.width, height: height)
         .onAppear(perform: checkSettingsDomain)
-        // How the Options sheet in System Settings reaches the tuning
-        // surface: the sheet is sandboxed and can only ask the system to open
-        // a URL, so the app registers a scheme and turns it into a show().
-        // Opening the app's main window instead would be a dead end with a
-        // step in it; always launching into the surface would be worse, since
-        // this window is also how the extension is installed and activated.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            pluginManager.checkInstallationStatus()
+            pluginManager.checkScreensaverStatus()
+        }
+        // The native Wallpaper provider's Tune… context-menu item and the
+        // legacy configuration sheet both open this deep link.
         .onOpenURL { url in
             guard url.scheme == SaverTuningSurface.urlScheme else { return }
             SaverTuningSurface.shared.show()
@@ -79,7 +79,7 @@ struct ContentView: View {
         Section("Screensaver") {
             LabeledContent("Status") {
                 status(on: pluginManager.isActiveScreensaver,
-                       pluginManager.isActiveScreensaver ? "Active on every display" : "Not active")
+                       pluginManager.isActiveScreensaver ? "Selected in System Settings" : "Not selected")
             }
             if let error = pluginManager.screensaverError {
                 failure(error)
@@ -89,7 +89,7 @@ struct ContentView: View {
                 refresh(busy: pluginManager.isCheckingScreensaver) { pluginManager.checkScreensaverStatus() }
                 // Plain until the extension is registered: a prominent button
                 // under a step not yet taken read as the thing to press.
-                setAsScreensaver
+                chooseScreensaver
                     .disabled(!pluginManager.isInstalled || pluginManager.isActiveScreensaver)
             }
             .disabled(pluginManager.isCheckingScreensaver)
@@ -100,10 +100,8 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var setAsScreensaver: some View {
-        let button = Button("Set as Screensaver") {
-            Task { await pluginManager.enableAsScreensaver() }
-        }
+    private var chooseScreensaver: some View {
+        let button = Button("Choose AppexSaverMinimal…", action: openScreenSaverSettings)
         if pluginManager.isInstalled {
             button.buttonStyle(.borderedProminent)
         } else {
@@ -118,7 +116,7 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent)
                     .help("Tune the saver over a live full-screen render")
             } label: {
-                Text("Braille, dot size, frame rate")
+                Text("Themes, borders, braille, frame rate")
                 Text("Over a live full-screen render")
             }
         }
@@ -220,6 +218,7 @@ struct ContentView: View {
     private func installExtension() {
         do {
             try pluginManager.install()
+            openScreenSaverSettings()
         } catch {
             logger.error("Install failed: \(error.localizedDescription, privacy: .public)")
         }

@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import QuartzCore
 
 #if canImport(SwiftTerm)
 import SwiftTerm
@@ -29,6 +30,7 @@ final class TerminalManager {
 
     #if canImport(SwiftTerm)
     private var terminalView: LocalProcessTerminalView?
+    private var runningArguments: [String]?
 
     /// The saver settings, read once here and then watched. Constructing the
     /// manager is what "read at loadView" means for the extension: the view
@@ -51,17 +53,23 @@ final class TerminalManager {
     /// and has no business knowing which kind of instance owns it; the view
     /// that does know decides.
     ///
-    /// It also silences the frame-rate callback entirely — see `attach(to:)`.
+    /// Theme changes still apply; resolved arguments filter out FPS-only changes.
     private let frameRateOverride: FrameRate?
+    private let remoteMetalLayer: CAMetalLayer?
+    private let remoteMetalScale: CGFloat?
     #else
     private var placeholderLabel: NSTextField?
     #endif
 
     #if canImport(SwiftTerm)
     init(settings: SaverSettingsStore = SaverSettingsStore(),
-         frameRateOverride: FrameRate? = nil) {
+         frameRateOverride: FrameRate? = nil,
+         remoteMetalLayer: CAMetalLayer? = nil,
+         remoteMetalScale: CGFloat? = nil) {
         self.settings = settings
         self.frameRateOverride = frameRateOverride
+        self.remoteMetalLayer = remoteMetalLayer
+        self.remoteMetalScale = remoteMetalScale
     }
     #endif
 
@@ -85,6 +93,8 @@ final class TerminalManager {
             // The `.procedural` font. `applyBrailleSettings` below replaces it
             // if the stored source names a face, before anything is drawn.
             term.font = NSFont.monospacedSystemFont(ofSize: Self.fontSize, weight: .regular)
+            term.remoteMetalLayer = remoteMetalLayer
+            term.metalScaleFactorOverride = remoteMetalScale
             view.addSubview(term)
             terminalView = term
             // tslime redraws large portions of the screen every frame, so
@@ -103,19 +113,13 @@ final class TerminalManager {
             settings.onBrailleChange = { [weak self] updated in
                 self?.applyBrailleSettings(updated)
             }
-            // Separate callback because it is applied separately: the braille
-            // values are an assignment, the frame rate is a relaunch.
-            //
-            // An overridden manager does not install it at all. The relaunch
-            // would terminate the child and fork a new one to arrive at the
-            // same --fps the old one already had: a frozen frame for ~290 ms
-            // in exchange for nothing.
+            // Theme and frame rate share one callback so Discard restarts
+            // the child once even when it restores both groups together.
+            settings.onProcessChange = { [weak self] _ in
+                self?.relaunchProcessIfNeeded()
+            }
             if let override = frameRateOverride {
-                logger.notice("diag frame rate pinned at fps=\(override.argument, privacy: .public); not watching the setting")
-            } else {
-                settings.onFrameRateChange = { [weak self] updated in
-                    self?.relaunchProcess(at: updated)
-                }
+                logger.notice("diag frame rate pinned at fps=\(override.argument, privacy: .public); following theme changes only")
             }
             // Re-reads as it starts, so a change made while this manager had
             // no view is picked up rather than waiting for the next one.
@@ -163,7 +167,8 @@ final class TerminalManager {
         #if canImport(SwiftTerm)
         settings.stopObserving()
         settings.onBrailleChange = nil
-        settings.onFrameRateChange = nil
+        settings.onProcessChange = nil
+        runningArguments = nil
         if let term = terminalView {
             term.terminate()
             term.removeFromSuperview()
@@ -251,26 +256,30 @@ final class TerminalManager {
         // The frame rate tslime is asked for -- a setting since #21, still
         // defaulting to the sixty decided in #24. It is a launch argument, so
         // this is the only place it can be applied, and changing it means
-        // relaunching the child: see `relaunchProcess(at:)`.
+        // relaunching the child: see `relaunchProcessIfNeeded()`.
         //
         // `source=` is on the line so the log alone says which instance got
         // which rate: with the settings pane open there are two of them at
         // once, and only one is overridden (#29).
         let fps = (frameRateOverride ?? settings.frameRate).argument
         let source = frameRateOverride == nil ? "settings" : "override"
+        let arguments = settings.effective.process.arguments(frameRateOverride: frameRateOverride)
+        let appearance = settings.effective.appearance
+        terminalView?.simpleFrameOuterBackground = appearance.simpleFrameOuterBackground
         if let path = bundledTslimePath() {
             // Run the embedded binary directly
-            terminalView?.startProcess(executable: path, args: ["--window-frame", "glow", "--fps", fps])
+            terminalView?.startProcess(executable: path, args: arguments)
         } else {
             // Fallback to PATH if developer hasn’t embedded yet
-            terminalView?.startProcess(executable: "/usr/bin/env", args: ["tslime", "--window-frame", "glow", "--fps", fps])
+            terminalView?.startProcess(executable: "/usr/bin/env", args: ["tslime"] + arguments)
         }
-        logger.notice("diag launchProcess fps=\(fps, privacy: .public) source=\(source, privacy: .public)")
+        runningArguments = arguments
+        logger.notice("diag launchProcess fps=\(fps, privacy: .public) source=\(source, privacy: .public) theme=\(appearance.theme.rawValue, privacy: .public) variant=\(appearance.variantID, privacy: .public) border=\(appearance.resolvedBorder.rawValue, privacy: .public)")
         applyWindowSize()
         disableOutputPostProcessing()
     }
 
-    /// Restarts tslime so it picks up a new `--fps`.
+    /// Restarts tslime to apply a theme, border or frame-rate change.
     ///
     /// The rate is a launch argument, so unlike every braille value it cannot
     /// be assigned into a running view. `terminate()` clears `running`, closes
@@ -282,17 +291,14 @@ final class TerminalManager {
     /// start (#10) shows the **last frame frozen**, not black. That is the
     /// whole cost of applying this live, and it is cheaper than a control that
     /// visibly does nothing until the next time the screensaver starts.
-    private func relaunchProcess(at rate: FrameRate) {
+    private func relaunchProcessIfNeeded() {
         guard isRunning, terminalView != nil else { return }
-        // `attach(to:)` never installs the callback that calls this when the
-        // rate is overridden, so this is belt and braces -- but a relaunch
-        // here would restart the child at the overridden rate anyway, making
-        // the churn invisible in the log rather than absent.
-        guard frameRateOverride == nil else {
-            logger.notice("diag ignoring fps=\(rate.rawValue, privacy: .public); this manager is pinned")
-            return
-        }
-        logger.notice("diag relaunching tslime at fps=\(rate.rawValue, privacy: .public)")
+        let arguments = settings.effective.process.arguments(frameRateOverride: frameRateOverride)
+        // A pinned thumbnail ignores FPS-only changes. Choosing Simple on
+        // a theme that already uses it also leaves the simulation undisturbed.
+        guard arguments != runningArguments else { return }
+        let fps = (frameRateOverride ?? settings.frameRate).argument
+        logger.notice("diag relaunching tslime at fps=\(fps, privacy: .public)")
         terminalView?.terminate()
         launchProcess()
     }
